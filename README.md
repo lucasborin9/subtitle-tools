@@ -41,7 +41,7 @@ Then, in the page, pick the program, click **Connect** and choose the model. The
    - ambiguous words (for example *fan* as an admirer or as a cooling device)
    - the tone
 
-   The brief appears in a text box. You can edit it before translating. If the film is too long for the model's context, the AI reads it in parts and combines its notes into one brief.
+   The AI fills in a template with the five sections, and the tool checks that all five are there. If the AI leaves some out, it is asked for just the missing ones. The brief appears in a text box. You can edit it before translating. If the film is too long for the model's context, the AI reads it in parts and combines its notes into one brief.
 3. **Batches.** Lines are sent in numbered batches, like `[12] text`, together with the brief and a few lines before and after each batch for context. The AI must answer with the same numbers.
 4. **Checks.** Lines missing from an answer are asked for again. If they are still missing, the batch is split into smaller requests. A line that still fails keeps the original text and shows in red.
 5. **Rebuild.** The translations are put back on the original timestamps. Italics and other formatting are kept, and the file is saved as UTF-8.

@@ -36,18 +36,40 @@
 
   // ---------- prompts ----------
 
-  const BRIEF_SECTIONS = (lang) => `Use these sections:
-1. PLOT: 2-4 sentences about what happens.
-2. CHARACTERS: name - gender - role and relationships - how they address each other (formal or informal).
-3. GROUPS AND PRONOUNS: who "they", "you" (singular or plural), "guys", "everyone" etc. refer to in the scenes, and that group's gender, so ${lang} gender agreement is right (for example a group of girls needs the feminine plural, like "elas" in Portuguese).
-4. AMBIGUOUS WORDS AND RECURRING TERMS: words with more than one possible meaning and the meaning they have in this film (for example "fan" can be an admirer or a cooling device), slang, nicknames, places and objects that must be translated consistently, with a suggested ${lang} translation for each.
-5. TONE: genre, formality, slang level, profanity.`;
+  // The five brief sections. `key` is what we look for to check a section exists.
+  const BRIEF_SECTIONS = [
+    { heading: 'PLOT', key: /^PLOT\b/, guide: () => '(2-4 sentences: what happens in the film.)' },
+    { heading: 'CHARACTERS', key: /^(MAIN )?CHARACTERS\b/, guide: () => '(One line per main character: Name - gender - role and relationships - formal or informal way of talking to others. At most 10 lines.)' },
+    { heading: 'GROUPS AND PRONOUNS', key: /^(GROUPS|PRONOUNS)\b/, guide: (lang) => `(Who "they", "you" (singular or plural), "guys", "everyone" refer to in the scenes, and that group's gender, so ${lang} gender agreement is right. Example: "the girls / they" = a group of women, feminine plural ("elas" in Portuguese). At most 6 lines.)` },
+    { heading: 'AMBIGUOUS WORDS AND TERMS', key: /^(AMBIGUOUS|KEY TERMS|TERMS)\b/, guide: (lang) => `(One line per word: "word" - its meaning in THIS film - suggested ${lang} translation. Include words with two meanings (example: "fan" = admirer or cooling device), slang, nicknames, places and objects that must stay consistent. At most 10 lines.)` },
+    { heading: 'TONE', key: /^TONE\b/, guide: () => '(1-2 sentences: genre, formality, slang level, profanity.)' },
+  ];
+
+  function briefTemplate(lang, sections) {
+    return (sections || BRIEF_SECTIONS).map((s) => `## ${s.heading}\n${s.guide(lang)}`).join('\n\n');
+  }
+
+  // Put the template at the END of the user message, right before the model starts writing.
+  function briefInstruction(lang, what) {
+    return `Now write ${what}. Copy the template below and fill in ALL FIVE sections, in this order, each starting with its "##" heading. Replace the text in parentheses with your notes. Keep each section short so that all five fit. If a section has nothing to report, write "None." under its heading. Do not stop before the TONE section.
+
+${briefTemplate(lang)}`;
+  }
 
   function briefSystem(lang) {
     return `You are a professional film subtitle translator preparing to translate a movie's subtitles into ${lang}.
 Before translating anything, you read the WHOLE dialogue to understand the story, who is speaking to whom, and what each word means in context.
-Now write a TRANSLATION BRIEF that a translator will follow. Do NOT translate the dialogue. Write the brief in English, at most about 350 words.
-${BRIEF_SECTIONS(lang)}`;
+Your job now is to write a TRANSLATION BRIEF that a translator will follow. Do NOT translate the dialogue. Write the brief in English, about 250-400 words in total.
+The brief always has exactly five sections: ${BRIEF_SECTIONS.map((s) => s.heading).join(', ')}. A brief missing any section is useless.`;
+  }
+
+  /** Returns the sections whose heading is not found at the start of a line. */
+  function missingBriefSections(text) {
+    // "## Plot", "**PLOT:** text", "1. Plot -" all count.
+    const starts = String(text).split('\n')
+      .map((l) => l.replace(/^[\s#*_\d.)\-]+/, '').toUpperCase())
+      .filter(Boolean);
+    return BRIEF_SECTIONS.filter((s) => !starts.some((l) => s.key.test(l)));
   }
 
   function translateSystem(lang, brief, extra) {
@@ -113,31 +135,64 @@ RULES:
     });
     if (cur.length) chunks.push(cur);
 
-    if (chunks.length === 1) {
-      status('Reading the whole dialogue…');
-      return chat(settings, [
-        { role: 'system', content: briefSystem(lang) },
-        { role: 'user', content: `FULL DIALOGUE:\n${chunks[0].join('\n')}\n\nNow write the translation brief.` },
-      ], signal);
+    const system = { role: 'system', content: briefSystem(lang) };
+
+    // Ask for a five-section brief; if sections are missing, ask for just those and append them.
+    async function completeBrief(userContent) {
+      const user = { role: 'user', content: userContent };
+      let text = (await chat(settings, [system, user], signal)).trim();
+      let missing = missingBriefSections(text);
+      if (missing.length) {
+        status(`Brief is missing ${missing.map((s) => s.heading).join(', ')}; asking for ${missing.length > 1 ? 'them' : 'it'}…`);
+        const extra = (await chat(settings, [
+          system,
+          user,
+          { role: 'assistant', content: text || '(empty)' },
+          {
+            role: 'user',
+            content: `Your brief is missing ${missing.length > 1 ? 'these sections' : 'this section'}: ${missing.map((s) => s.heading).join(', ')}. Write ONLY the missing ${missing.length > 1 ? 'sections' : 'section'} now, using this template:\n\n${briefTemplate(lang, missing)}`,
+          },
+        ], signal)).trim();
+        // Keep sections in the standard order: rebuild from both answers.
+        text = mergeBriefSections(text, extra);
+      }
+      return text;
     }
 
-    const notes = [];
+    if (chunks.length === 1) {
+      status('Reading the whole dialogue…');
+      return completeBrief(`FULL DIALOGUE:\n${chunks[0].join('\n')}\n\n${briefInstruction(lang, 'the translation brief for this film')}`);
+    }
+
+    let notes = '';
     for (let k = 0; k < chunks.length; k++) {
       status(`Reading part ${k + 1} of ${chunks.length} of the dialogue…`);
-      const note = await chat(settings, [
-        { role: 'system', content: briefSystem(lang) },
-        {
-          role: 'user',
-          content: `This is PART ${k + 1} OF ${chunks.length} of the dialogue.${notes.length ? `\n\nNotes from the earlier parts:\n${notes[notes.length - 1]}` : ''}\n\nDIALOGUE PART ${k + 1}:\n${chunks[k].join('\n')}\n\nWrite brief notes covering everything so far (update the earlier notes with this part).`,
-        },
-      ], signal);
-      notes.push(note);
+      const earlier = notes
+        ? `YOUR BRIEF FROM PARTS 1-${k}:\n${notes}\n\nKeep everything in it that is still true, and add or correct what this part reveals. The result must again be a COMPLETE brief with all five sections, not only the new information.\n\n`
+        : '';
+      notes = await completeBrief(`The dialogue is too long to read at once, so you are reading it in ${chunks.length} parts. This is PART ${k + 1} OF ${chunks.length}.\n\n${earlier}DIALOGUE PART ${k + 1}:\n${chunks[k].join('\n')}\n\n${briefInstruction(lang, k ? `the updated brief covering parts 1-${k + 1}` : 'the brief for this part')}`);
     }
-    status('Combining notes into one brief…');
-    return chat(settings, [
-      { role: 'system', content: briefSystem(lang) },
-      { role: 'user', content: `Here are your notes after reading the entire film in ${chunks.length} parts:\n\n${notes[notes.length - 1]}\n\nWrite the final translation brief from them.` },
-    ], signal);
+    return notes;
+  }
+
+  /** Split a brief into its sections (by heading) and join two briefs in standard order. */
+  function splitBriefSections(text) {
+    const found = {};
+    let current = null;
+    String(text).split('\n').forEach((line) => {
+      const start = line.replace(/^[\s#*_\d.)\-]+/, '').toUpperCase();
+      const s = BRIEF_SECTIONS.find((sec) => sec.key.test(start));
+      if (s) { current = s.heading; found[current] = (found[current] ? found[current] + '\n' : '') + line; }
+      else if (current) found[current] += '\n' + line;
+    });
+    return found;
+  }
+
+  function mergeBriefSections(first, second) {
+    const a = splitBriefSections(first), b = splitBriefSections(second);
+    const parts = BRIEF_SECTIONS.map((s) => (a[s.heading] || b[s.heading] || '').trim()).filter(Boolean);
+    // The model ignored the headings both times: keep its first answer (or the second if the first was empty).
+    return parts.length ? parts.join('\n\n') : (first || second);
   }
 
   // ---------- batch translation ----------
@@ -213,5 +268,5 @@ RULES:
     return results;
   }
 
-  ST.translate = { protect, restore, parseReply, buildBrief, translateAll, translateSystem, briefSystem };
+  ST.translate = { protect, restore, parseReply, buildBrief, translateAll, translateSystem, briefSystem, briefTemplate, missingBriefSections, mergeBriefSections };
 })();

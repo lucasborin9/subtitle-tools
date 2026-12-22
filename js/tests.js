@@ -139,12 +139,14 @@
     eq(m.get(3), 'Tchau');
   });
 
+  const FULL_BRIEF = '## PLOT\nTwo sisters spend a hot summer.\n\n## CHARACTERS\nSarah - female - older sister\n\n## GROUPS AND PRONOUNS\n"the girls / they" = a group of women (elas)\n\n## AMBIGUOUS WORDS AND TERMS\n"fans" = admirers (fãs); "fan" = cooling device (ventilador)\n\n## TONE\nCasual, informal.';
+
   function fakeChat(behaviour) {
     const calls = [];
     const fn = async (settings, messages) => {
       calls.push(messages);
       const user = messages[messages.length - 1].content;
-      if (/translation brief/i.test(user) || /brief notes/i.test(user)) return '<think>hmm</think>BRIEF: the girls are a group of women.';
+      if (!/TRANSLATE THESE/.test(user)) return '<think>hmm</think>' + FULL_BRIEF;
       const part = user.split(/TRANSLATE THESE \d+ LINES[^\n]*\n/)[1];
       const lines = part.split('\n').map((l) => l.match(/^\[(\d+)\] (.*)$/)).filter(Boolean);
       return behaviour(lines, calls.length);
@@ -159,7 +161,8 @@
     const m = formats.parse(SRT, 'a.srt');
     const chat = fakeChat((lines) => lines.map(([, id, t]) => `[${id}] PT:${t}`).join('\n'));
     const brief = await translate.buildBrief(S, m.cues, 'Portuguese', { chat });
-    eq(brief, 'BRIEF: the girls are a group of women.', 'think stripped');
+    eq(brief, FULL_BRIEF, 'think stripped');
+    eq(chat.calls.length, 1, 'complete brief needs no repair call');
     const res = await translate.translateAll(S, m.cues, 'Portuguese', brief, [], { chat, batchSize: 2 });
     eq(res.length, 3);
     eq(res[1].text, "PT:They went to the concert.\nThey're huge fans.");
@@ -168,7 +171,7 @@
     out.cues.forEach((c, i) => { c.text = res[i].text; });
     const back = formats.parse(formats.serialize(out, 'srt'), 'a.srt');
     eq(back.cues.map((c) => c.start), m.cues.map((c) => c.start));
-    if (!chat.calls[1][0].content.includes('girls are a group of women')) throw new Error('brief not sent');
+    if (!chat.calls[1][0].content.includes('cooling device (ventilador)')) throw new Error('brief not sent');
   });
 
   await test('translateAll: missing lines are retried, then split, then flagged', async () => {
@@ -189,6 +192,44 @@
     const chat = fakeChat(() => '');
     await translate.buildBrief({ ...S, numCtx: 2048 }, cues, 'Portuguese', { chat });
     if (chat.calls.length < 3) throw new Error('expected several calls, got ' + chat.calls.length);
+    // Later parts must get the earlier brief and be told to keep it complete.
+    const second = chat.calls[1][1].content;
+    if (!second.includes('YOUR BRIEF FROM PARTS 1-1') || !/COMPLETE brief with all five sections/.test(second)) throw new Error('part 2 prompt lacks earlier brief');
+  });
+
+  await test('brief prompt ends with the full five-section template', () => {
+    const fake = fakeChat(() => '');
+    return translate.buildBrief(S, [{ start: 0, end: 1, text: 'Hi' }], 'Portuguese', { chat: fake }).then(() => {
+      const user = fake.calls[0][1].content;
+      const tail = user.slice(user.indexOf('## PLOT'));
+      ['## PLOT', '## CHARACTERS', '## GROUPS AND PRONOUNS', '## AMBIGUOUS WORDS AND TERMS', '## TONE'].forEach((h) => {
+        if (!tail.includes(h)) throw new Error('template missing ' + h);
+      });
+      if (!/TONE[\s\S]*\)$/.test(user.trim())) throw new Error('template is not at the end of the message');
+    });
+  });
+
+  await test('missingBriefSections accepts common heading styles', () => {
+    eq(translate.missingBriefSections(FULL_BRIEF).length, 0, '## headings');
+    eq(translate.missingBriefSections('**Plot:** x\n2. Characters - y\n### Groups and pronouns\n**AMBIGUOUS WORDS:** z\nTone: calm').length, 0, 'mixed styles');
+    eq(translate.missingBriefSections('## AMBIGUOUS WORDS AND TERMS\n"fan" = device').map((s) => s.heading), ['PLOT', 'CHARACTERS', 'GROUPS AND PRONOUNS', 'TONE']);
+  });
+
+  await test('brief with only section 4 is repaired and put in order', async () => {
+    const onlyFour = '## AMBIGUOUS WORDS AND TERMS\n"fan" = cooling device (ventilador)';
+    const rest = '## PLOT\nTwo sisters.\n\n## CHARACTERS\nSarah - female\n\n## GROUPS AND PRONOUNS\nthe girls = elas\n\n## TONE\nCasual.';
+    const calls = [];
+    const chat = async (s, messages) => { calls.push(messages); return calls.length === 1 ? onlyFour : rest; };
+    const brief = await translate.buildBrief(S, [{ start: 0, end: 1, text: 'Turn on the fan.' }], 'Portuguese', { chat });
+    eq(calls.length, 2, 'one repair call');
+    const repair = calls[1];
+    eq(repair[2].role, 'assistant', 'model sees its own partial answer');
+    if (!/missing these sections: PLOT, CHARACTERS, GROUPS AND PRONOUNS, TONE/.test(repair[3].content)) throw new Error('repair prompt wrong: ' + repair[3].content);
+    if (repair[3].content.includes('## AMBIGUOUS')) throw new Error('repair asks again for a section it already has');
+    eq(translate.missingBriefSections(brief).length, 0, 'all sections present');
+    const order = ['## PLOT', '## CHARACTERS', '## GROUPS', '## AMBIGUOUS', '## TONE'].map((h) => brief.indexOf(h));
+    eq(order.slice().sort((a, b) => a - b), order, 'standard order');
+    if (!brief.includes('ventilador')) throw new Error('lost the original section 4');
   });
 
   // ---------- report ----------
