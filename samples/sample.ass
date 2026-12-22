@@ -1,0 +1,16 @@
+[Script Info]
+Title: Sample
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,60,60,50,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:01:00.00,0:01:02.50,Default,,0,0,0,,Hey, where are the girls?
+Dialogue: 0,0:01:03.00,0:01:05.20,Default,,0,0,0,,They went to the concert.\NThey're huge fans of the band.
+Dialogue: 0,0:01:05.80,0:01:08.00,Default,,0,0,0,,{\i1}It's so hot in here.{\i0}
+Dialogue: 0,0:01:08.40,0:01:10.90,Default,Sarah,0,0,0,,{\pos(960,100)}Turn on the fan, please.

@@ -1,0 +1,25 @@
+1
+00:01:00,000 --> 00:01:02,500
+Hey, where are the girls?
+
+2
+00:01:03,000 --> 00:01:05,200
+They went to the concert.
+They're huge fans of the band.
+
+3
+00:01:05,800 --> 00:01:08,000
+<i>It's so hot in here.</i>
+
+4
+00:01:08,400 --> 00:01:10,900
+Turn on the fan, please.
+
+5
+00:01:11,500 --> 00:01:14,000
+Did they take the car?
+
+6
+00:01:14,300 --> 00:01:16,800
+No, Sarah drove them.
+She'll be back at ten.

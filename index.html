@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Subtitle Tools</title>
+  <script src="vendor/tailwindcss.js"></script>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="min-h-screen">
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-6">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-tight">Subtitle Tools</h1>
+        <p class="hint mt-1">Translate subtitles with a local AI, or resync them to an original. Everything stays on your computer.</p>
+      </div>
+      <div class="tabs-list" role="tablist">
+        <button class="tab-trigger" role="tab" id="tab-translate" aria-controls="panel-translate" aria-selected="true">Translate</button>
+        <button class="tab-trigger" role="tab" id="tab-resync" aria-controls="panel-resync" aria-selected="false">Resync</button>
+      </div>
+    </header>
+
+    <!-- ===================== TRANSLATE ===================== -->
+    <main id="panel-translate" role="tabpanel" aria-labelledby="tab-translate" class="space-y-6">
+      <div class="grid gap-6 lg:grid-cols-2">
+        <section class="card p-5 space-y-4 flex flex-col">
+          <div>
+            <h2 class="font-semibold">1. Subtitle file</h2>
+            <p class="hint">SRT, VTT, ASS/SSA, SUB, SBV, SMI, TTML/DFXP, LRC</p>
+          </div>
+          <div id="tr-drop" class="dropzone flex-1 flex flex-col justify-center" tabindex="0" role="button" aria-label="Choose subtitle file">
+            <p class="text-sm font-medium">Drop a subtitle file here</p>
+            <p class="hint">or click to browse</p>
+          </div>
+          <input type="file" id="tr-file" class="hidden">
+          <div id="tr-fps-wrap" class="hidden">
+            <label class="label" for="tr-fps">Frame rate (MicroDVD .sub uses frames, not times)</label>
+            <input id="tr-fps" class="input" type="number" step="0.001" min="1" value="23.976">
+          </div>
+        </section>
+
+        <section class="card p-5 space-y-4">
+          <div>
+            <h2 class="font-semibold">2. Local AI</h2>
+            <p class="hint">Load and configure the model in the AI program; this page only sends it text.</p>
+          </div>
+          <div class="segmented" role="radiogroup" aria-label="AI program">
+            <input type="radio" name="provider" id="prov-lmstudio" value="lmstudio" checked><label for="prov-lmstudio">LM Studio</label>
+            <input type="radio" name="provider" id="prov-ollama" value="ollama"><label for="prov-ollama">Ollama</label>
+          </div>
+          <div>
+            <label class="label" for="ai-url">Server address</label>
+            <div class="flex gap-2">
+              <input id="ai-url" class="input mono" spellcheck="false">
+              <button id="ai-connect" class="btn btn-outline">Connect</button>
+            </div>
+          </div>
+          <div>
+            <label class="label" for="ai-model">Model</label>
+            <select id="ai-model" class="select" disabled><option value="">Click Connect to list models</option></select>
+            <p id="ai-status" class="hint mt-2"></p>
+          </div>
+          <details>
+            <summary class="text-sm font-medium"><span class="chev">›</span> Advanced settings</summary>
+            <div class="grid grid-cols-3 gap-3 mt-3">
+              <div>
+                <label class="label" for="ai-ctx">Context (tokens)</label>
+                <input id="ai-ctx" class="input" type="number" min="2048" step="1024" value="8192">
+              </div>
+              <div>
+                <label class="label" for="ai-batch">Lines per request</label>
+                <input id="ai-batch" class="input" type="number" min="1" max="200" value="40">
+              </div>
+              <div>
+                <label class="label" for="ai-temp">Temperature</label>
+                <input id="ai-temp" class="input" type="number" min="0" max="2" step="0.1" value="0.3">
+              </div>
+            </div>
+            <p class="hint mt-2">Context should match the context length set for the model (in Ollama it is sent with each request). Smaller models do better with fewer lines per request.</p>
+          </details>
+        </section>
+      </div>
+
+      <section class="card p-5 space-y-4">
+        <div>
+          <h2 class="font-semibold">3. Translate</h2>
+          <p class="hint">First the AI reads the whole dialogue and writes a context brief (story, characters and their genders, ambiguous words). Then it translates in batches using that brief. You can edit the brief before translating.</p>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="label" for="tr-lang">Translate into</label>
+            <input id="tr-lang" class="input" placeholder="e.g. Brazilian Portuguese">
+          </div>
+          <div>
+            <label class="label" for="tr-extra">Extra instructions <span class="hint">(optional)</span></label>
+            <input id="tr-extra" class="input" placeholder="e.g. Keep it informal. 'Doc' is a nickname.">
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="label !mb-0" for="tr-brief">Context brief</label>
+            <button id="tr-brief-btn" class="btn btn-outline" disabled>Generate brief</button>
+          </div>
+          <textarea id="tr-brief" class="textarea" placeholder="Generated automatically when you click Translate, or click Generate brief to review it first."></textarea>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="tr-start" class="btn btn-primary" disabled>Translate</button>
+          <button id="tr-cancel" class="btn btn-outline hidden">Cancel</button>
+          <span id="tr-status" class="hint ml-1"></span>
+        </div>
+        <div class="progress"><div id="tr-progress"></div></div>
+        <div id="tr-error" class="alert alert-error hidden"></div>
+      </section>
+
+      <section id="tr-result" class="card p-5 space-y-4 hidden">
+        <div class="flex flex-col sm:flex-row sm:items-end gap-3 sm:justify-between">
+          <div>
+            <h2 class="font-semibold">4. Result</h2>
+            <p class="hint">Click a translated line to correct it by hand. Red lines could not be translated and kept the original text.</p>
+          </div>
+          <div class="flex gap-2 items-end">
+            <div>
+              <label class="label" for="tr-outfmt">Save as</label>
+              <select id="tr-outfmt" class="select"></select>
+            </div>
+            <button id="tr-download" class="btn btn-primary" disabled>Download</button>
+          </div>
+        </div>
+        <div class="max-h-[32rem] overflow-auto border rounded-md">
+          <table class="preview">
+            <thead><tr><th class="w-10">#</th><th class="w-28">Start</th><th>Original</th><th>Translation</th></tr></thead>
+            <tbody id="tr-preview"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===================== RESYNC ===================== -->
+    <main id="panel-resync" role="tabpanel" aria-labelledby="tab-resync" class="space-y-6 hidden">
+      <div class="grid gap-6 lg:grid-cols-2">
+        <section class="card p-5 space-y-4">
+          <div>
+            <h2 class="font-semibold">Original subtitle (correct timing)</h2>
+            <p class="hint">The timing reference.</p>
+          </div>
+          <div id="rs-orig-drop" class="dropzone" tabindex="0" role="button" aria-label="Choose original subtitle">
+            <p class="text-sm font-medium">Drop the original subtitle here</p>
+            <p class="hint">or click to browse</p>
+          </div>
+          <input type="file" id="rs-orig-file" class="hidden">
+          <div id="rs-orig-anchors" class="space-y-3 hidden">
+            <div>
+              <label class="label" for="rs-orig-a">Sync point (first spoken line)</label>
+              <select id="rs-orig-a" class="select"></select>
+            </div>
+            <div class="rs-drift hidden">
+              <label class="label" for="rs-orig-b">Second sync point (near the end)</label>
+              <select id="rs-orig-b" class="select"></select>
+            </div>
+          </div>
+        </section>
+
+        <section class="card p-5 space-y-4">
+          <div>
+            <h2 class="font-semibold">Subtitle to fix (out of sync)</h2>
+            <p class="hint">Usually the translated file.</p>
+          </div>
+          <div id="rs-unsync-drop" class="dropzone" tabindex="0" role="button" aria-label="Choose subtitle to fix">
+            <p class="text-sm font-medium">Drop the out-of-sync subtitle here</p>
+            <p class="hint">or click to browse</p>
+          </div>
+          <input type="file" id="rs-unsync-file" class="hidden">
+          <div id="rs-unsync-anchors" class="space-y-3 hidden">
+            <div>
+              <label class="label" for="rs-unsync-a">Matching line</label>
+              <select id="rs-unsync-a" class="select"></select>
+            </div>
+            <div class="rs-drift hidden">
+              <label class="label" for="rs-unsync-b">Matching line (near the end)</label>
+              <select id="rs-unsync-b" class="select"></select>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card p-5 space-y-4">
+        <div class="flex flex-col gap-3">
+          <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" id="rs-drift" class="mt-0.5 accent-black">
+            <span><span class="font-medium">Also fix speed drift</span><br><span class="hint">Use when the subtitle starts in sync but slowly drifts (for example a 25 fps version on a 23.976 fps video). Pick a second matching line near the end of both files.</span></span>
+          </label>
+          <div id="rs-fps-wrap" class="hidden max-w-xs">
+            <label class="label" for="rs-fps">Frame rate (MicroDVD .sub uses frames, not times)</label>
+            <input id="rs-fps" class="input" type="number" step="0.001" min="1" value="23.976">
+          </div>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <div>
+            <label class="label" for="rs-outfmt">Save as</label>
+            <select id="rs-outfmt" class="select"></select>
+          </div>
+          <button id="rs-run" class="btn btn-primary" disabled>Resync</button>
+          <button id="rs-download" class="btn btn-outline" disabled>Download</button>
+        </div>
+        <div id="rs-error" class="alert alert-error hidden"></div>
+        <div id="rs-summary" class="alert alert-ok hidden"></div>
+        <div id="rs-result" class="max-h-80 overflow-auto border rounded-md hidden">
+          <table class="preview">
+            <thead><tr><th class="w-10">#</th><th class="w-28">Before</th><th class="w-28">After</th><th>Text</th></tr></thead>
+            <tbody id="rs-preview"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="hint text-center mt-10">Runs locally in your browser. Subtitle text is only sent to the AI server address above.</footer>
+  </div>
+
+  <script src="js/formats.js"></script>
+  <script src="js/llm.js"></script>
+  <script src="js/translate.js"></script>
+  <script src="js/resync.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
